@@ -876,3 +876,49 @@ def test_bill_graham_civic_auditorium():
         "2027-01-01",
     ]
     assert sum(e.sold_out for e in events) == 6
+
+
+def test_shrink_flyer_downscales_and_converts_to_jpeg():
+    import io
+
+    from PIL import Image
+
+    from spiral_hwy.tools.music_scraper import FLYER_MAX_SIZE, shrink_flyer
+
+    big = Image.new("RGBA", (3000, 2000), (255, 0, 0, 128))
+    buf = io.BytesIO()
+    big.save(buf, "PNG")
+    out = shrink_flyer(buf.getvalue())
+    img = Image.open(io.BytesIO(out))
+    assert img.format == "JPEG"
+    assert img.width <= FLYER_MAX_SIZE[0] and img.height <= FLYER_MAX_SIZE[1]
+    assert len(out) < len(buf.getvalue())
+
+
+def test_shrink_flyer_passes_through_undecodable_bytes():
+    from spiral_hwy.tools.music_scraper import shrink_flyer
+
+    assert shrink_flyer(b"not an image") == b"not an image"
+
+
+def test_prune_flyers_removes_unreferenced(tmp_path):
+    from spiral_hwy.tools.music_scraper import MusicEvent, prune_flyers
+
+    (tmp_path / "keep.jpg").write_bytes(b"x")
+    (tmp_path / "old.jpg").write_bytes(b"x")
+    base = dict(
+        venue="v",
+        venue_link="",
+        area="",
+        address="",
+        map="",
+        date="2026-12-10",
+        time="2000",
+        title="t",
+    )
+    events = [
+        MusicEvent(id="keep", image="flyers/keep.jpg", **base),
+        MusicEvent(id="noimg", **base),
+    ]
+    prune_flyers(events, tmp_path)
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["keep.jpg"]

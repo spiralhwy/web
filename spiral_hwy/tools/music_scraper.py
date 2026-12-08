@@ -13,6 +13,7 @@ Output shape (spiral_hwy/_data/music.json):
 sorted by date, and by start time within each date.
 """
 
+import io
 import json
 import re
 import time
@@ -24,6 +25,7 @@ from typing import List
 import pytz
 import requests
 from cinema_scraper import atomic_write_bytes
+from PIL import Image, UnidentifiedImageError
 
 USER_AGENT = "Mozilla/5.0 (compatible; SpiralHWY/1.0; +https://www.spiralhwy.com)"
 
@@ -222,6 +224,34 @@ def group_by_date(events: List[MusicEvent]) -> list:
     return [{"date": d, "events": evs} for d, evs in by_date.items()]
 
 
+FLYER_MAX_SIZE = (800, 800)
+FLYER_JPEG_QUALITY = 75
+
+
+def shrink_flyer(data: bytes) -> bytes:
+    """
+    Downscale a flyer to fit within FLYER_MAX_SIZE and re-encode it as JPEG.
+    Venues serve full-resolution originals (several MB each) that dominate the
+    size of the deployed site. Bytes PIL can't decode are returned unchanged.
+    """
+    try:
+        with Image.open(io.BytesIO(data)) as img:
+            img.thumbnail(FLYER_MAX_SIZE)
+            if img.mode in ("RGBA", "LA", "P"):
+                # flatten transparency onto white; JPEG has no alpha channel
+                img = img.convert("RGBA")
+                background = Image.new("RGB", img.size, "white")
+                background.paste(img, mask=img.getchannel("A"))
+                img = background
+            else:
+                img = img.convert("RGB")
+            out = io.BytesIO()
+            img.save(out, "JPEG", quality=FLYER_JPEG_QUALITY, optimize=True)
+    except (UnidentifiedImageError, OSError):
+        return data
+    return out.getvalue() if out.tell() < len(data) else data
+
+
 def save_flyer(event: MusicEvent, flyer_dir: Path) -> None:
     """
     Download the event's flyer into `flyer_dir` and point `event.image` at the
@@ -233,12 +263,24 @@ def save_flyer(event: MusicEvent, flyer_dir: Path) -> None:
     save_path = flyer_dir / f"{event.id}.jpg"
     if not save_path.exists():
         try:
-            atomic_write_bytes(save_path, fetch_bytes(event.image))
+            atomic_write_bytes(save_path, shrink_flyer(fetch_bytes(event.image)))
         except requests.RequestException as e:
             print(f"  flyer download failed for {event.id}: {e}")
             event.image = ""
             return
     event.image = f"{flyer_dir.name}/{save_path.name}"
+
+
+def prune_flyers(events: List[MusicEvent], flyer_dir: Path) -> None:
+    """
+    Delete flyers no current event points at. The flyer directory is cached
+    between builds, so without this it would grow forever with flyers for
+    shows that have come and gone, and all of them would be deployed.
+    """
+    keep = {Path(e.image).name for e in events if e.image}
+    for path in flyer_dir.glob("*"):
+        if path.name not in keep:
+            path.unlink()
 
 
 def main():
@@ -260,6 +302,7 @@ def main():
     events = dedupe(drop_past(events))
     for e in events:
         save_flyer(e, flyer_dir)
+    prune_flyers(events, flyer_dir)
 
     json_path = Path(__file__).parent.parent / "_data" / "music.json"
     json_path.parent.mkdir(exist_ok=True, parents=True)
