@@ -271,6 +271,18 @@ def save_flyer(event: MusicEvent, flyer_dir: Path) -> None:
     event.image = f"{flyer_dir.name}/{save_path.name}"
 
 
+def prune_flyers(events: List[MusicEvent], flyer_dir: Path) -> None:
+    """
+    Delete flyers no current event points at. The flyer directory is cached
+    between builds, so without this it would grow forever with flyers for
+    shows that have come and gone, and all of them would be deployed.
+    """
+    keep = {Path(e.image).name for e in events if e.image}
+    for path in flyer_dir.glob("*"):
+        if path.name not in keep:
+            path.unlink()
+
+
 def main():
     from music_venues import SCRAPERS
 
@@ -290,6 +302,7 @@ def main():
     events = dedupe(drop_past(events))
     for e in events:
         save_flyer(e, flyer_dir)
+    prune_flyers(events, flyer_dir)
 
     json_path = Path(__file__).parent.parent / "_data" / "music.json"
     json_path.parent.mkdir(exist_ok=True, parents=True)

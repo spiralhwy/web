@@ -15,23 +15,38 @@ from selenium.webdriver.common.by import By
 
 from spiral_hwy.tools.alamo_scraper import AlamoScraper
 from spiral_hwy.tools.castro_scraper import parse_films
-from spiral_hwy.tools.cinema_scraper import (CinemaScraper, MovieShowing,
-                                             get_driver, go_to_website,
-                                             merge_listings)
+from spiral_hwy.tools.cinema_scraper import (
+    CinemaScraper,
+    MovieShowing,
+    get_driver,
+    go_to_website,
+    merge_listings,
+)
 from spiral_hwy.tools.landmark_scraper import LandmarkScraper
-from spiral_hwy.tools.music_scraper import (MusicEvent, _normalize_age,
-                                            _parse_12h_time, _split_lineup,
-                                            dedupe, drop_past, group_by_date,
-                                            infer_date)
-from spiral_hwy.tools.music_venues import (BillGrahamCivicScraper,
-                                           BottomOfTheHillScraper,
-                                           BrickAndMortarScraper,
-                                           CafeDuNordScraper, CastroScraper,
-                                           ChapelScraper, FoxOaklandScraper,
-                                           GreatAmericanMusicHallScraper,
-                                           GreekTheatreScraper,
-                                           IndependentScraper,
-                                           RickshawStopScraper, _unwrap_link)
+from spiral_hwy.tools.music_scraper import (
+    MusicEvent,
+    _normalize_age,
+    _parse_12h_time,
+    _split_lineup,
+    dedupe,
+    drop_past,
+    group_by_date,
+    infer_date,
+)
+from spiral_hwy.tools.music_venues import (
+    BillGrahamCivicScraper,
+    BottomOfTheHillScraper,
+    BrickAndMortarScraper,
+    CafeDuNordScraper,
+    CastroScraper,
+    ChapelScraper,
+    FoxOaklandScraper,
+    GreatAmericanMusicHallScraper,
+    GreekTheatreScraper,
+    IndependentScraper,
+    RickshawStopScraper,
+    _unwrap_link,
+)
 
 K_TMP_TEST_DIR = Path("/tmp/spiral-hwy-test")
 
@@ -884,3 +899,26 @@ def test_shrink_flyer_passes_through_undecodable_bytes():
     from spiral_hwy.tools.music_scraper import shrink_flyer
 
     assert shrink_flyer(b"not an image") == b"not an image"
+
+
+def test_prune_flyers_removes_unreferenced(tmp_path):
+    from spiral_hwy.tools.music_scraper import MusicEvent, prune_flyers
+
+    (tmp_path / "keep.jpg").write_bytes(b"x")
+    (tmp_path / "old.jpg").write_bytes(b"x")
+    base = dict(
+        venue="v",
+        venue_link="",
+        area="",
+        address="",
+        map="",
+        date="2026-12-10",
+        time="2000",
+        title="t",
+    )
+    events = [
+        MusicEvent(id="keep", image="flyers/keep.jpg", **base),
+        MusicEvent(id="noimg", **base),
+    ]
+    prune_flyers(events, tmp_path)
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["keep.jpg"]

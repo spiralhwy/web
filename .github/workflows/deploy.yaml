@@ -64,6 +64,17 @@ jobs:
       - name: Run CinemaScraper
         run: poetry run spiral-hwy scrape cinema
 
+      # Flyers are saved under public/flyers and never change once downloaded, so
+      # reuse them between runs instead of re-fetching every image from the venues.
+      # The key is unique per run so the cache is re-saved with each run's flyers;
+      # restore-keys picks up the most recent one.
+      - name: Restore flyer cache
+        uses: actions/cache@v4
+        with:
+          path: public/flyers
+          key: flyers-${{ github.run_id }}
+          restore-keys: flyers-
+
       - name: Run MusicScraper
         run: poetry run spiral-hwy scrape music
 
